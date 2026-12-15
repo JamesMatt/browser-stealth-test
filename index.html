@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>瀏覽器偽裝偵測測試站</title>
+<style>
+  :root{
+    --bg:#f6f7f9; --card:#ffffff; --ink:#1a1d21; --muted:#6b7280;
+    --line:#e5e7eb; --accent:#2563eb; --accent-ink:#1d4ed8;
+    --ok:#16a34a; --ok-bg:#dcfce7; --warn:#d97706; --warn-bg:#fef3c7;
+    --bad:#dc2626; --bad-bg:#fee2e2; --info:#475569; --info-bg:#eef2f6;
+    --mono:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#0f1115; --card:#181b20; --ink:#e7eaee; --muted:#9aa3af;
+      --line:#2a2f37; --accent:#60a5fa; --accent-ink:#93c5fd;
+      --ok:#4ade80; --ok-bg:#0d2a18; --warn:#fbbf24; --warn-bg:#2a2008;
+      --bad:#f87171; --bad-bg:#2a0e0e; --info:#cbd5e1; --info-bg:#1b2027;
+    }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:-apple-system,"Segoe UI",system-ui,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;
+    line-height:1.55;-webkit-font-smoothing:antialiased;}
+  .wrap{max-width:860px;margin:0 auto;padding:24px 18px 60px;}
+  header h1{font-size:1.5rem;margin:0 0 4px;letter-spacing:-.01em;}
+  header p.sub{margin:0;color:var(--muted);font-size:.9rem;}
+  .toolbar{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0 20px;align-items:center;}
+  button{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--card);
+    color:var(--ink);padding:8px 14px;border-radius:8px;font-size:.88rem;transition:.15s;}
+  button:hover{border-color:var(--accent);color:var(--accent-ink);}
+  button.primary{background:var(--accent);color:#fff;border-color:var(--accent);}
+  button.primary:hover{opacity:.9;color:#fff;}
+  .ts{color:var(--muted);font-size:.8rem;margin-left:auto;}
+
+  /* verdict */
+  .verdict{border-radius:14px;padding:18px 20px;margin-bottom:22px;border:1px solid var(--line);
+    background:var(--card);display:flex;gap:16px;align-items:center;flex-wrap:wrap;}
+  .verdict .big{font-size:1.15rem;font-weight:700;}
+  .verdict .score{display:flex;gap:10px;flex-wrap:wrap;margin-left:auto;}
+  .chip{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;
+    font-size:.82rem;font-weight:600;}
+  .chip.ok{background:var(--ok-bg);color:var(--ok);}
+  .chip.warn{background:var(--warn-bg);color:var(--warn);}
+  .chip.bad{background:var(--bad-bg);color:var(--bad);}
+  .verdict.state-ok{border-color:var(--ok);}
+  .verdict.state-warn{border-color:var(--warn);}
+  .verdict.state-bad{border-color:var(--bad);}
+
+  section.card{background:var(--card);border:1px solid var(--line);border-radius:12px;
+    margin-bottom:14px;overflow:hidden;}
+  .card > h2{font-size:1rem;margin:0;padding:14px 16px;border-bottom:1px solid var(--line);
+    display:flex;align-items:center;gap:10px;}
+  .card > h2 .cnt{margin-left:auto;font-size:.78rem;color:var(--muted);font-weight:500;}
+  .row{display:flex;gap:12px;padding:11px 16px;border-bottom:1px solid var(--line);align-items:flex-start;}
+  .row:last-child{border-bottom:none;}
+  .row .badge{flex:0 0 auto;width:20px;height:20px;border-radius:6px;display:grid;place-items:center;
+    font-size:.72rem;font-weight:800;margin-top:2px;}
+  .badge.ok{background:var(--ok-bg);color:var(--ok);}
+  .badge.warn{background:var(--warn-bg);color:var(--warn);}
+  .badge.bad{background:var(--bad-bg);color:var(--bad);}
+  .badge.info{background:var(--info-bg);color:var(--info);}
+  .row .body{flex:1;min-width:0;}
+  .row .label{font-weight:600;font-size:.9rem;}
+  .row .val{font-family:var(--mono);font-size:.82rem;color:var(--ink);word-break:break-all;
+    margin-top:2px;background:var(--info-bg);padding:2px 7px;border-radius:5px;display:inline-block;max-width:100%;}
+  .row .note{font-size:.8rem;color:var(--muted);margin-top:4px;}
+  details{margin-top:6px;}
+  details summary{cursor:pointer;font-size:.8rem;color:var(--accent-ink);user-select:none;}
+  details pre{font-family:var(--mono);font-size:.76rem;background:var(--info-bg);padding:10px 12px;
+    border-radius:8px;overflow:auto;margin:8px 0 2px;white-space:pre-wrap;word-break:break-all;}
+  footer{color:var(--muted);font-size:.78rem;margin-top:28px;text-align:center;line-height:1.7;}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:.78rem;color:var(--muted);margin:-6px 0 18px;}
+  .legend span{display:inline-flex;align-items:center;gap:5px;}
+  .dot{width:11px;height:11px;border-radius:3px;display:inline-block;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>🛡️ 瀏覽器偽裝偵測測試站</h1>
+    <p class="sub">快速檢查「macOS / Brave → Windows 11 / Chrome」偽裝是否生效、是否露出破綻</p>
+  </header>
+
+  <div class="toolbar">
+    <button class="primary" onclick="run()">🔄 重新偵測</button>
+    <button onclick="copyReport()">📋 複製完整報告</button>
+    <span class="ts" id="ts"></span>
+  </div>
+
+  <div class="legend">
+    <span><i class="dot" style="background:var(--ok)"></i>正常（符合 Windows/Chrome）</span>
+    <span><i class="dot" style="background:var(--warn)"></i>警告（弱訊號／可被偵測）</span>
+    <span><i class="dot" style="background:var(--bad)"></i>破綻（暴露真實身分）</span>
+    <span><i class="dot" style="background:var(--info)"></i>資訊</span>
+  </div>
+
+  <div id="verdict" class="verdict"><div class="big">偵測中…</div></div>
+  <div id="results"></div>
+
+  <footer>
+    瀏覽器偽裝偵測測試站 · 全部在前端 JavaScript 執行，不傳送任何資料到伺服器<br>
+    ⚠️ HTTP 標頭（Sec-CH-UA、真實 User-Agent 標頭）無法由前端讀取，請另在 whatismybrowser.com / whoer.net 對照驗證<br>
+    指紋唯一性需比對資料庫才有意義；重新測試前請清除網站資料與 cookie（如 amiunique.org 的要求）
+  </footer>
+</div>
+
+<script>
+"use strict";
+
+// ---------- 判定邏輯 ----------
+const EXPECT = "Windows / Chrome"; // 想偽裝成的目標
+
+// status: 'ok' | 'warn' | 'bad' | 'info'
+function push(cat, label, val, status, note){
+  RESULTS.push({cat, label, val:(val===undefined||val===null)?"(無)":String(val), status, note:note||""});
+}
+let RESULTS = [];
+
+const CATS = [
+  {key:"os",    icon:"🖥️", name:"作業系統與瀏覽器"},
+  {key:"cons",  icon:"🔗", name:"一致性交叉比對（核心破綻偵測）"},
+  {key:"brave", icon:"🦁", name:"Brave 殘留偵測"},
+  {key:"gpu",   icon:"🎮", name:"GPU / WebGL"},
+  {key:"screen",icon:"📐", name:"螢幕與裝置"},
+  {key:"font",  icon:"🔤", name:"字體偵測"},
+  {key:"bot",   icon:"🤖", name:"Bot / 自動化偵測"},
+  {key:"tamper",icon:"🔍", name:"篡改痕跡偵測"},
+  {key:"fp",    icon:"🧬", name:"指紋摘要"},
+];
+
+// 小工具
+const low = s => (s||"").toString().toLowerCase();
+const isMac = s => /mac|darwin|apple|metal|os x/i.test(s||"");
+// UA/appVersion 專用：排除所有 Chrome UA 都含的 AppleWebKit/Safari 樣板字，只認真正的 macOS 標記
+const isMacUA = s => /macintosh|mac os x|intel mac/i.test(s||"");
+const isWin = s => /win/i.test(s||"");
+function nativeGetter(proto, prop){
+  try{
+    const d = Object.getOwnPropertyDescriptor(proto, prop);
+    if(!d || !d.get) return {ok:false, str:"(無 getter)"};
+    const s = d.get.toString();
+    return {ok:/\[native code\]/.test(s), str:s};
+  }catch(e){ return {ok:false, str:"錯誤:"+e.message}; }
+}
+
+async function gather(){
+  RESULTS = [];
+  const nav = navigator;
+  const ua = nav.userAgent || "";
+
+  // ===== 1. OS / 瀏覽器 =====
+  push("os","User-Agent", ua,
+     isMacUA(ua) ? "bad" : (isWin(ua) ? "ok" : "warn"),
+     isMacUA(ua) ? "UA 出現 Mac 字樣，未成功改寫" : (isWin(ua) ? "已顯示 Windows" : "未偵測到 Windows 字樣"));
+
+  push("os","navigator.platform", nav.platform,
+     isMac(nav.platform) ? "bad" : (isWin(nav.platform) ? "ok" : "warn"),
+     isMac(nav.platform) ? "回報 MacIntel，暴露 macOS" : (isWin(nav.platform) ? "已偽裝為 Win32" : "非 Windows 值"));
+
+  push("os","navigator.vendor", nav.vendor,
+     /google/i.test(nav.vendor) ? "ok" : "warn",
+     /google/i.test(nav.vendor) ? "Chrome 標準值" : "與 Chrome 不符");
+
+  push("os","navigator.appVersion", nav.appVersion,
+     isMacUA(nav.appVersion) ? "bad" : (isWin(nav.appVersion) ? "ok":"info"));
+
+  push("os","navigator.oscpu", nav.oscpu,
+     nav.oscpu ? (isMac(nav.oscpu)?"bad":"warn") : "ok",
+     nav.oscpu ? "Chrome 本不應有此屬性，可能洩漏" : "Chrome 正常（undefined）");
+
+  push("os","navigator.productSub", nav.productSub,
+     nav.productSub==="20030107" ? "ok":"warn",
+     "Chrome/Blink 應為 20030107");
+
+  // UA-CH
+  const uaData = nav.userAgentData;
+  if(uaData){
+    push("os","userAgentData.platform", uaData.platform,
+       isMac(uaData.platform) ? "bad" : (isWin(uaData.platform)?"ok":"warn"),
+       isMac(uaData.platform) ? "Client Hints 洩漏 macOS" : "");
+    const brands = (uaData.brands||[]).map(b=>b.brand+" "+b.version).join(", ");
+    const hasBrave = /brave/i.test(brands);
+    push("os","userAgentData.brands", brands, hasBrave?"bad":"ok",
+       hasBrave ? "brands 含 Brave" : "");
+    push("os","userAgentData.mobile", uaData.mobile, uaData.mobile===false?"ok":"info");
+
+    try{
+      const hev = await uaData.getHighEntropyValues(
+        ["platform","platformVersion","architecture","bitness","model","uaFullVersion","fullVersionList","wow64"]);
+      push("os","UA-CH platformVersion", hev.platformVersion, "info",
+         "Windows 11 通常回報 ≥ 13.0.0");
+      push("os","UA-CH architecture", hev.architecture,
+         low(hev.architecture).includes("arm") ? "bad" : (hev.architecture==="x86"?"ok":"warn"),
+         low(hev.architecture).includes("arm") ? "arm = Apple Silicon，與 Windows 矛盾" : "");
+      push("os","UA-CH bitness", hev.bitness, hev.bitness==="64"?"ok":"info");
+      push("os","UA-CH model", hev.model, hev.model?"warn":"ok");
+      push("os","UA-CH fullVersionList",
+         (hev.fullVersionList||[]).map(b=>b.brand+" "+b.version).join(", "),
+         /brave/i.test(JSON.stringify(hev.fullVersionList)) ? "bad":"info");
+      window.__hev = hev;
+    }catch(e){ push("os","getHighEntropyValues", "錯誤:"+e.message, "warn"); }
+  } else {
+    push("os","navigator.userAgentData", "undefined", "warn",
+       "瀏覽器不支援 UA-CH，或已被移除");
+  }
+
+  // ===== 2. 一致性交叉比對 =====
+  const pUA = isWin(ua) ? "win" : (isMacUA(ua)?"mac":"?");
+  const pPlat = isWin(nav.platform) ? "win" : (isMac(nav.platform)?"mac":"?");
+  push("cons","UA ↔ navigator.platform",
+     `UA=${pUA==="win"?"Windows":pUA==="mac"?"Mac":"?"} / platform=${nav.platform}`,
+     (pUA==="win"&&pPlat==="win") ? "ok" : "bad",
+     (pUA==="win"&&pPlat==="win") ? "兩者一致，無矛盾" : "UA 與 platform 不一致，典型偽裝破綻");
+
+  if(uaData){
+    const pCH = isWin(uaData.platform)?"win":(isMac(uaData.platform)?"mac":"?");
+    push("cons","UA ↔ UA-CH platform",
+       `UA=${pUA} / UA-CH=${uaData.platform}`,
+       (pUA==="win"&&pCH==="win")?"ok":"bad",
+       (pUA==="win"&&pCH==="win")?"一致":"UA 與 Client Hints 回報 OS 不同");
+  }
+
+  const wr = window.__webglRenderer || "";
+  if(wr){
+    push("cons","宣稱 OS ↔ GPU 來源",
+       `宣稱 Windows / GPU=${wr.slice(0,60)}`,
+       isMac(wr) ? "bad" : "ok",
+       isMac(wr) ? "GPU 為 Apple，和 Windows 宣稱矛盾（最難掩蓋的破綻）" : "GPU 與 Windows 不衝突");
+  }
+
+  // ===== 3. Brave 殘留 =====
+  const hasBraveObj = ("brave" in nav);
+  push("brave","navigator.brave 物件", hasBraveObj ? "存在" : "不存在（已清除）",
+     hasBraveObj ? "bad" : "ok",
+     hasBraveObj ? "此物件僅 Brave 才有，直接暴露底層瀏覽器" : "未殘留 Brave 識別");
+  if(hasBraveObj){
+    try{ const b = await nav.brave.isBrave(); push("brave","brave.isBrave()", b, b?"bad":"warn"); }catch(e){}
+  }
+
+  // ===== 4. GPU / WebGL =====
+  try{
+    const cv = document.createElement("canvas");
+    const gl = cv.getContext("webgl") || cv.getContext("experimental-webgl");
+    if(gl){
+      const dbg = gl.getExtension("WEBGL_debug_renderer_info");
+      const vendor = dbg ? gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR);
+      const renderer = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+      window.__webglRenderer = renderer;
+      push("gpu","WebGL Vendor", vendor, isMac(vendor)?"bad":"ok");
+      push("gpu","WebGL Renderer", renderer,
+         isMac(renderer) ? "bad" : (/angle|intel|nvidia|amd|radeon|microsoft/i.test(renderer)?"ok":"warn"),
+         isMac(renderer) ? "含 Apple/Metal，暴露 Mac 硬體" : "與 Windows 顯卡相容");
+      push("gpu","WebGL 版本", gl.getParameter(gl.VERSION), "info");
+    } else { push("gpu","WebGL", "無法取得 context","warn"); }
+  }catch(e){ push("gpu","WebGL","錯誤:"+e.message,"warn"); }
+
+  // ===== 5. 螢幕 / 裝置 =====
+  const dpr = window.devicePixelRatio;
+  push("screen","螢幕解析度", `${screen.width}×${screen.height}（可用 ${screen.availWidth}×${screen.availHeight}）`,"info");
+  push("screen","colorDepth / pixelDepth", `${screen.colorDepth} / ${screen.pixelDepth}`,"info");
+  push("screen","devicePixelRatio", dpr,
+     dpr>=2 ? "warn" : "info",
+     dpr>=2 ? "DPR≥2 常見於 Mac Retina，為弱訊號" : "");
+  push("screen","hardwareConcurrency（核心數）", nav.hardwareConcurrency,"info");
+  push("screen","deviceMemory（GB）", nav.deviceMemory!==undefined?nav.deviceMemory:"undefined","info");
+  push("screen","maxTouchPoints", nav.maxTouchPoints, "info");
+  try{
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    push("screen","時區", tz, "info", "時區非偽裝目標，未改屬正常");
+  }catch(e){}
+  push("screen","languages", (nav.languages||[]).join(", "),"info");
+
+  // ===== 6. 字體偵測 =====
+  try{
+    const macFonts = ["Helvetica Neue","Lucida Grande","Geneva","Menlo","Monaco","Apple Chancery",
+      "American Typewriter","Chalkboard","Hoefler Text","Marker Felt","Skia","Zapfino"];
+    const winFonts = ["Segoe UI","Calibri","Cambria","Consolas","Candara","Constantia","Corbel",
+      "Franklin Gothic","Lucida Console","MS Gothic","MV Boli","Sylfaen"];
+    const detect = await buildFontDetector();
+    const macHit = macFonts.filter(detect);
+    const winHit = winFonts.filter(detect);
+    detect.cleanup();
+    let st = "info", note = `macOS 專屬命中 ${macHit.length}／Windows 專屬命中 ${winHit.length}`;
+    if(macHit.length>0 && winHit.length===0){ st="bad"; note += "｜字體清單純 macOS，暴露真實系統（字體 toggle 未生效？）"; }
+    else if(winHit.length>0 && macHit.length===0){ st="ok"; note += "｜字體清單符合 Windows"; }
+    else if(macHit.length>0 && winHit.length>0){ st="warn"; note += "｜Mac 與 Win 字體並存，混合訊號"; }
+    push("font","字體系統研判",
+       `Mac: ${macHit.join(", ")||"無"} ／ Win: ${winHit.join(", ")||"無"}`, st, note);
+  }catch(e){ push("font","字體偵測","錯誤:"+e.message,"warn"); }
+
+  // ===== 7. Bot / 自動化偵測 =====
+  push("bot","navigator.webdriver", nav.webdriver,
+     nav.webdriver ? "bad":"ok", nav.webdriver ? "偵測到自動化旗標":"正常");
+  push("bot","window.chrome 物件", ("chrome" in window) ? "存在":"不存在",
+     ("chrome" in window) ? "ok":"warn",
+     ("chrome" in window) ? "Chrome 應具備":"宣稱 Chrome 卻缺少 window.chrome，矛盾");
+  push("bot","navigator.plugins 數量", nav.plugins.length,
+     nav.plugins.length>0 ? "ok":"warn",
+     nav.plugins.length===0 ? "Chrome 通常有 PDF plugins，為 0 可疑":"");
+  push("bot","navigator.languages", (nav.languages&&nav.languages.length)?"有("+nav.languages.length+")":"空",
+     (nav.languages&&nav.languages.length)?"ok":"bad");
+  // Permissions 一致性（sannysoft 式）
+  try{
+    const perm = await nav.permissions.query({name:"notifications"});
+    const mismatch = (Notification.permission==="denied" && perm.state==="prompt");
+    push("bot","Permissions 一致性",
+       `Notification=${Notification.permission} / query=${perm.state}`,
+       mismatch ? "bad":"ok",
+       mismatch ? "權限狀態矛盾，典型無頭瀏覽器特徵":"一致");
+  }catch(e){ push("bot","Permissions 一致性","無法查詢","info"); }
+  // eval native length
+  try{ push("bot","eval.toString().length", eval.toString().length,
+     eval.toString().length===33 ? "ok":"warn", "原生 Chrome 應為 33"); }catch(e){}
+
+  // ===== 8. 篡改痕跡 =====
+  const checkG = [
+    ["Navigator.platform", Navigator.prototype, "platform"],
+    ["Navigator.userAgent", Navigator.prototype, "userAgent"],
+    ["Navigator.appVersion", Navigator.prototype, "appVersion"],
+    ["Navigator.vendor", Navigator.prototype, "vendor"],
+  ];
+  for(const [name, proto, prop] of checkG){
+    const r = nativeGetter(proto, prop);
+    push("tamper", name+" getter",
+       r.ok ? "[native code]":"非原生函式",
+       r.ok ? "ok":"warn",
+       r.ok ? "getter 乾淨，不易被偵測" : "getter 被覆寫，進階網站可由此判定有篡改");
+  }
+  // Function.prototype.toString 本身是否被動過手腳
+  try{
+    const ts = Function.prototype.toString.toString();
+    push("tamper","toString 本體",
+       /\[native code\]/.test(ts) ? "原生":"被改寫",
+       /\[native code\]/.test(ts) ? "ok":"bad",
+       /\[native code\]/.test(ts) ? "" : "toString 被劫持，反偵測被反偵測");
+  }catch(e){}
+
+  // iframe 比對（經典破綻：偽裝沒覆蓋到子框架）
+  try{
+    const ifr = document.createElement("iframe");
+    ifr.style.display="none"; ifr.src="about:blank";
+    document.body.appendChild(ifr);
+    const inav = ifr.contentWindow.navigator;
+    const pMatchPlat = inav.platform === nav.platform;
+    const pMatchUA = inav.userAgent === nav.userAgent;
+    push("tamper","iframe platform 一致性",
+       `top=${nav.platform} / iframe=${inav.platform}`,
+       pMatchPlat ? "ok":"bad",
+       pMatchPlat ? "子框架也被正確覆蓋":"iframe 露出不同值，偽裝未覆蓋子框架（重大破綻）");
+    push("tamper","iframe userAgent 一致性",
+       pMatchUA ? "一致":"不一致",
+       pMatchUA ? "ok":"bad",
+       pMatchUA ? "":"iframe 的 UA 與主框架不同");
+    document.body.removeChild(ifr);
+  }catch(e){ push("tamper","iframe 比對","錯誤:"+e.message,"warn"); }
+
+  // ===== 9. 指紋摘要 =====
+  try{
+    const c = document.createElement("canvas"); c.width=240; c.height=60;
+    const ctx = c.getContext("2d");
+    ctx.textBaseline="top"; ctx.font="16px 'Arial'";
+    ctx.fillStyle="#069"; ctx.fillRect(2,2,120,20);
+    ctx.fillStyle="#f60"; ctx.fillText("Stealth 指紋測試 😀",4,4);
+    const data = c.toDataURL();
+    push("fp","Canvas 指紋 hash", "#"+hash32(data), "info", "值穩定即未隨機化；變動代表有反指紋擾動");
+  }catch(e){}
+  const combined = [ua, nav.platform, window.__webglRenderer, screen.width+"x"+screen.height,
+     nav.hardwareConcurrency, (nav.languages||[]).join(",")].join("|");
+  push("fp","綜合特徵 hash", "#"+hash32(combined), "info", "供你前後兩次測試比對是否有變化");
+}
+
+// ---------- 字體偵測器 ----------
+async function buildFontDetector(){
+  // 等字體載入穩定，避免首次 reload 時量到過渡狀態（字體時有時無的主因）
+  if(document.fonts && document.fonts.ready){ try{ await document.fonts.ready; }catch(e){} }
+  const base = ["monospace","sans-serif","serif"];
+  const str = "wwwwwwwwwwlliMMMMMMMMMM1234567890";
+  const size = "80px";
+  const span = document.createElement("span");
+  span.setAttribute("aria-hidden","true");
+  span.style.cssText="position:absolute;left:-99999px;top:-99999px;font-size:"+size+";line-height:normal;white-space:nowrap;visibility:hidden;";
+  span.textContent = str;
+  document.body.appendChild(span);
+  const measure = () => { void span.offsetWidth; return span.getBoundingClientRect().width; };
+  const baseW = {};
+  for(const b of base){ span.style.fontFamily=b; baseW[b]=measure(); }
+  const detect = function(font){
+    const f = String(font).replace(/'/g,"");
+    for(const b of base){
+      span.style.fontFamily = "'"+f+"',"+b;
+      if(Math.abs(measure()-baseW[b]) > 0.5){ return true; }
+    }
+    return false;
+  };
+  detect.cleanup = ()=>{ try{ span.remove(); }catch(e){} };
+  return detect;
+}
+
+function hash32(s){
+  let h=0x811c9dc5;
+  for(let i=0;i<s.length;i++){ h^=s.charCodeAt(i); h=Math.imul(h,0x01000193); }
+  return (h>>>0).toString(16).padStart(8,"0");
+}
+
+// ---------- 渲染 ----------
+function render(){
+  const order = {ok:0,warn:0,bad:0,info:0};
+  RESULTS.forEach(r=>order[r.status]++);
+  const total = order.ok+order.warn+order.bad;
+
+  const vEl = document.getElementById("verdict");
+  let big, cls;
+  if(order.bad>0){ cls="state-bad"; big=`❌ 偵測到 ${order.bad} 處破綻 — 偽裝會被識破`; }
+  else if(order.warn>0){ cls="state-warn"; big=`⚠️ 無致命破綻，但有 ${order.warn} 項警告`; }
+  else { cls="state-ok"; big=`✅ 偽裝完整，未發現破綻`; }
+  vEl.className="verdict "+cls;
+  vEl.innerHTML = `<div class="big">${big}</div>
+    <div class="score">
+      <span class="chip ok">✅ 正常 ${order.ok}</span>
+      <span class="chip warn">⚠️ 警告 ${order.warn}</span>
+      <span class="chip bad">❌ 破綻 ${order.bad}</span>
+    </div>`;
+
+  const sym = {ok:"✓",warn:"!",bad:"✕",info:"i"};
+  const host = document.getElementById("results");
+  host.innerHTML = "";
+  for(const cat of CATS){
+    const items = RESULTS.filter(r=>r.cat===cat.key);
+    if(!items.length) continue;
+    const bad = items.filter(i=>i.status==="bad").length;
+    const warn = items.filter(i=>i.status==="warn").length;
+    const sec = document.createElement("section");
+    sec.className="card";
+    const cnt = bad? `❌ ${bad} 破綻` : warn? `⚠️ ${warn} 警告` : "✅ 無異常";
+    sec.innerHTML = `<h2>${cat.icon} ${cat.name}<span class="cnt">${cnt}</span></h2>`;
+    for(const it of items){
+      const row = document.createElement("div");
+      row.className="row";
+      row.innerHTML = `<div class="badge ${it.status}">${sym[it.status]}</div>
+        <div class="body">
+          <div class="label">${it.label}</div>
+          <div class="val">${escapeHtml(it.val)}</div>
+          ${it.note? `<div class="note">${escapeHtml(it.note)}</div>`:""}
+        </div>`;
+      sec.appendChild(row);
+    }
+    host.appendChild(sec);
+  }
+  document.getElementById("ts").textContent = "測試時間：" + new Date().toLocaleString("zh-TW");
+}
+
+function escapeHtml(s){return s.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
+
+function copyReport(){
+  let txt = "瀏覽器偽裝偵測報告\n" + new Date().toLocaleString("zh-TW") + "\n";
+  for(const cat of CATS){
+    const items = RESULTS.filter(r=>r.cat===cat.key);
+    if(!items.length) continue;
+    txt += `\n■ ${cat.name}\n`;
+    for(const it of items){
+      const m={ok:"[正常]",warn:"[警告]",bad:"[破綻]",info:"[資訊]"}[it.status];
+      txt += `  ${m} ${it.label}: ${it.val}${it.note?"  — "+it.note:""}\n`;
+    }
+  }
+  navigator.clipboard?.writeText(txt).then(
+    ()=>alert("報告已複製到剪貼簿"),
+    ()=>fallbackCopy(txt)
+  ) || fallbackCopy(txt);
+}
+function fallbackCopy(txt){
+  const ta=document.createElement("textarea"); ta.value=txt; document.body.appendChild(ta);
+  ta.select(); try{document.execCommand("copy");alert("報告已複製");}catch(e){alert("複製失敗，請手動選取");}
+  document.body.removeChild(ta);
+}
+
+async function run(){
+  document.getElementById("verdict").className="verdict";
+  document.getElementById("verdict").innerHTML='<div class="big">偵測中…</div>';
+  await gather();
+  render();
+}
+run();
+</script>
+</body>
+</html>
