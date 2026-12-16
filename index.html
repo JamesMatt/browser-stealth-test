@@ -86,7 +86,7 @@
   .badge.info{background:var(--info-bg);color:var(--info);}
   .row .body{flex:1;min-width:0;}
   .row .label{font-weight:600;font-size:.9rem;}
-  .row .vals{display:flex;flex-direction:column;align-items:flex-start;gap:4px;margin-top:2px;}
+  .row .vals{display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px;margin-top:2px;}
   .row .val{font-family:var(--mono);font-size:.82rem;color:var(--ink);word-break:break-all;
     background:var(--info-bg);padding:2px 7px;border-radius:5px;display:inline-block;max-width:100%;}
   .row .note{font-size:.8rem;color:var(--muted);margin-top:4px;}
@@ -223,12 +223,20 @@ const OSDEV = {
 };
 function osKeysFor(b){ const v=VALID[b]||[], r=RARE[b]||[], ord=Object.keys(OSES); return ord.filter(k=>v.includes(k)).concat(ord.filter(k=>r.includes(k))); }
 function devKeysFor(o){ const a=OSDEV[o]||["desktop"]; return Object.keys(DEVICES).filter(k=>a.includes(k)); }
+// 加權特徵字：3=幾乎該 OS 獨佔（強訊號）、2=系統字（偶有其他來源）、1=可增加機會但非必須（可商業授權取得）
+// 刻意排除 Office 隨附字（Calibri/Cambria/Consolas/Candara/Corbel…）—取得容易、無判斷價值
 const FONT_SIG = {
-  mac:["Helvetica Neue","Lucida Grande","Menlo","Geneva","Apple Chancery","Hoefler Text","Skia","Zapfino","American Typewriter","Chalkboard"],
-  win:["Segoe UI","Calibri","Cambria","Consolas","Candara","Corbel","MV Boli","Sylfaen","Lucida Console","Franklin Gothic"],
-  android:["Roboto","Droid Sans","Noto Color Emoji","Coming Soon","Cutive Mono","Dancing Script"],
-  linux:["DejaVu Sans","Liberation Sans","Ubuntu","Cantarell","FreeSans","Nimbus Sans","Noto Sans Mono"],
+  mac:[["Geneva",3],["Apple Chancery",3],["Chalkboard",3],["Chalkboard SE",3],["San Francisco",3],[".SF NS",3],[".SF NS Text",3],["PingFang TC",3],["PingFang SC",3],["PingFang HK",3],["Apple SD Gothic Neo",3],["Apple Color Emoji",3],
+       ["Lucida Grande",2],["Menlo",2],["Monaco",2],["Skia",2],
+       ["Helvetica Neue",1],["Hoefler Text",1],["Zapfino",1],["American Typewriter",1],["Marker Felt",1]],
+  win:[["Segoe UI",3],["Segoe UI Emoji",3],["Segoe UI Symbol",3],["Segoe UI Variable",3],["Bahnschrift",3],["Marlett",3],["Malgun Gothic",3],["MS Gothic",3],["MS PGothic",3],["Microsoft JhengHei",3],["Microsoft YaHei",3],
+       ["Sylfaen",2],["MV Boli",2],["Tahoma",1]],
+  android:[["Droid Sans",3],["Roboto",2],["Coming Soon",2],["Cutive Mono",2],["Dancing Script",1],["Noto Color Emoji",1]],
+  linux:[["DejaVu Sans",3],["Liberation Sans",3],["Ubuntu",3],["Cantarell",3],["FreeSans",2],["Nimbus Sans",2]],
 };
+const FAML={mac:"macOS / Apple",win:"Windows",android:"Android",linux:"Linux","?":"未知"};
+// 供「詳細」列出所有偵測到的字體：常見跨平台字（特徵字會另外併入）
+const ALL_FONTS=["Arial","Helvetica","Times New Roman","Times","Courier New","Courier","Verdana","Georgia","Trebuchet MS","Comic Sans MS","Impact","Arial Black","Palatino Linotype","Palatino","Garamond","Book Antiqua","Lucida Console","Lucida Sans Unicode","Century Gothic","Franklin Gothic Medium","Cambria","Calibri","Consolas","Candara","Corbel","Constantia","Gill Sans","Futura","Optima","Didot","Baskerville","Rockwell","Copperplate","Papyrus","Brush Script MT","Noto Sans","Noto Serif","Open Sans"];
 
 let TARGET = loadTarget();
 const DEF_TARGET = {browser:"chrome", os:"windows", device:"desktop"};
@@ -240,7 +248,9 @@ function targetLabel(){ const p=TP(); return `${p.br.label} / ${p.os.label} / ${
 /* ============ 判定工具 ============ */
 let RESULTS = [];
 function push(cat,label,val,status,note,detail){
-  RESULTS.push({cat,label,val:(val===undefined||val===null)?"(無)":String(val),status,note:note||"",detail:detail||""});
+  const norm=x=>(x===undefined||x===null)?"(無)":String(x);
+  const v=Array.isArray(val)?val.map(norm):norm(val);   // 陣列保留為多個灰底值，不被 String() 併成逗號字串
+  RESULTS.push({cat,label,val:v,status,note:note||"",detail:detail||""});
 }
 const CATS = [
   {key:"os",    icon:"🖥️", name:"作業系統與瀏覽器"},
@@ -317,9 +327,14 @@ function timeInTZ(tz){
   }catch(e){ return null; }
 }
 function detectFontFamily(fontDetect){
-  const hits={}; let best="?", max=0;
-  for(const fam in FONT_SIG){ const h=FONT_SIG[fam].filter(fontDetect); hits[fam]=h; if(h.length>max){max=h.length; best=fam;} }
-  return {best, max, hits};
+  const probe=new Set(ALL_FONTS);
+  for(const fam in FONT_SIG) for(const pair of FONT_SIG[fam]) probe.add(pair[0]);
+  const present=[...probe].filter(fontDetect);
+  const pset=new Set(present.map(low));
+  const scores={mac:0,win:0,android:0,linux:0}; const hit={mac:[],win:[],android:[],linux:[]};
+  for(const fam in FONT_SIG) for(const [name,w] of FONT_SIG[fam]){ if(pset.has(low(name))){ scores[fam]+=w; hit[fam].push(name); } }
+  let best="?",max=0; for(const f in scores){ if(scores[f]>max){max=scores[f]; best=f;} }
+  return {present, scores, hit, best, max};
 }
 function detectVoiceFamily(voices){
   const local=voices.filter(v=>v.localService); const pool=local.length?local:voices;
@@ -432,11 +447,15 @@ function getWebGL(){
     const cv=document.createElement("canvas"); const gl=cv.getContext("webgl")||cv.getContext("experimental-webgl");
     if(!gl) return null;
     const dbg=gl.getExtension("WEBGL_debug_renderer_info");
-    return {vendor:dbg?gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL):gl.getParameter(gl.VENDOR),
+    const out={vendor:dbg?gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL):gl.getParameter(gl.VENDOR),
             renderer:dbg?gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER),
             version:gl.getParameter(gl.VERSION)};
+    try{ const lose=gl.getExtension("WEBGL_lose_context"); if(lose) lose.loseContext(); }catch(e){} // 釋放 context，避免連續重跑累積到瀏覽器上限
+    return out;
   }catch(e){ return null; }
 }
+let _audioCtx=null;  // 重用單一 AudioContext，避免連續重跑建立多個觸及瀏覽器上限
+function audioRate(){ try{ const AC=window.AudioContext||window.webkitAudioContext; if(!AC) return null; if(!_audioCtx) _audioCtx=new AC(); return _audioCtx.sampleRate; }catch(e){ return null; } }
 function scrollbarWidth(){
   try{
     const d=document.createElement("div");
@@ -662,18 +681,21 @@ async function gather(){
   push("screen","languages", (nav.languages||[]).join(", "), "info");
   try{ const ro=Intl.DateTimeFormat().resolvedOptions(); push("screen","瀏覽器語言地區（Intl）", ro.locale, "info", "瀏覽器的語言＋地區偏好,可與 IP 國家比對", JSON.stringify(ro,null,2)); }catch(e){}
   push("screen","瀏覽器時區（Intl）", tz+(offStr?"（"+offStr+"）":""), "info");
-  try{ const AC=window.AudioContext||window.webkitAudioContext; if(AC){ const ac=new AC(); const sr=ac.sampleRate; if(ac.close)ac.close(); push("screen","音訊 sampleRate", sr+" Hz","info","硬體/系統弱指紋"); } }catch(e){}
+  try{ const sr=audioRate(); if(sr) push("screen","音訊 sampleRate", sr+" Hz","info","硬體/系統弱指紋"); }catch(e){}
 
   // ===== 字體（對照目標 OS 字體家族）=====
   try{
     const f=detectFontFamily(fontDetect); fontDetect.cleanup();
-    const expect=tp.os.fonts; const match=(f.best===expect);
-    let st="info", note=`偵測到字體家族：${f.best}（命中 ${f.max}）；目標應為 ${expect}`;
-    if(f.max===0){ st="warn"; note="未命中任何特徵字體"; }
-    else if(match){ st="ok"; note=`字體家族（${f.best}）符合目標 ${tp.os.label}`; }
-    else { st="bad"; note=`字體家族為 ${f.best}，與目標 ${tp.os.label}（應為 ${expect}）不符——暴露真實系統`; }
-    const detail=Object.keys(f.hits).map(k=>`${k}: ${f.hits[k].join(", ")||"無"}`).join("\n");
-    push("font","字體系統研判", `命中：${(f.hits[f.best]||[]).join(", ")||"無"}`, st, note, detail);
+    const exp=tp.os.fonts; const tScore=f.scores[exp]||0;
+    let st,note;
+    if(f.max===0){ st="warn"; note="未命中任何特徵字體（可能被隱私工具限制，或字型環境特殊）"; }
+    else if(f.best===exp){ st="ok"; note=`字體家族研判為 ${FAML[exp]}（加權 ${f.scores[exp]} 分），符合目標`; }
+    else if(tScore>0){ st="warn"; note=`${FAML[f.best]} 家族訊號較強（${f.max} 分），但目標 ${FAML[exp]} 也有命中（${tScore} 分）——可能跨平台安裝字型，非確定破綻`; }
+    else { st="bad"; note=`偵測到 ${FAML[f.best]} 家族字體（${f.max} 分），目標 ${FAML[exp]} 家族 0 命中——暴露真實系統`; }
+    const detail="各家族加權分："+["mac","win","android","linux"].map(k=>`${FAML[k]}=${f.scores[k]}`).join("、")
+      +"\n命中特徵字：\n"+["mac","win","android","linux"].map(k=>`  ${k}: ${f.hit[k].join(", ")||"無"}`).join("\n")
+      +"\n\n全部偵測到的字體（"+f.present.length+"）：\n"+(f.present.join(", ")||"無");
+    push("font","字體系統研判", `研判 ${FAML[f.best]}（目標 ${FAML[exp]}）`, st, note, detail);
   }catch(e){ push("font","字體偵測","錯誤:"+e.message,"warn"); }
 
   // ===== 語音（對照目標 OS 語音家族）=====
