@@ -85,7 +85,11 @@
   .report-banner a{color:#78350f;text-decoration:underline;font-weight:700;}
   @media (prefers-color-scheme: dark){ .report-banner{background:#3a2e08;color:#fcd34d;border-color:#b45309;} .report-banner a{color:#fcd34d;} }
   body.has-banner #leftcol{top:66px;}
-  body.has-banner .stickybar{position:static;}
+  body.has-banner .stickybar{top:var(--banner-h,48px);}
+  /* 凍結快照：停用的控制項呈現明確的唯讀樣式，而非看起來壞掉 */
+  .targetbar select:disabled{opacity:1;background:var(--info-bg);color:var(--muted);cursor:not-allowed;border-style:dashed;}
+  button:disabled,button.primary:disabled{cursor:not-allowed;opacity:.5;filter:grayscale(1);}
+  button.primary:disabled{background:var(--muted);border-color:var(--muted);color:#fff;}
   .row.changed{border-left:3px solid var(--accent);}
   .chg{display:inline-block;font-size:.66rem;font-weight:700;color:#fff;background:var(--accent);padding:1px 6px;border-radius:999px;vertical-align:middle;}
 
@@ -872,7 +876,7 @@ function buildTOC(){
 }
 function jumpTo(key){ const el=document.getElementById("sec-"+key); if(el) el.scrollIntoView({behavior:"smooth",block:"start"}); }
 let problemEls=[], problemIdx=-1;
-function collectProblems(){ problemEls=Array.from(document.querySelectorAll(".row")).filter(r=>r.querySelector(".badge.bad, .badge.warn")); problemIdx=-1; const c=document.getElementById("probCounter"); if(c) c.textContent=problemEls.length?`問題 0/${problemEls.length}`:"無問題 🎉"; }
+function collectProblems(){ problemEls=Array.from(document.querySelectorAll(".row")).filter(r=>r.querySelector(".badge.bad, .badge.warn")); problemIdx=-1; const c=document.getElementById("probCounter"); if(c) c.textContent=problemEls.length?`問題 0/${problemEls.length}`:"無問題"; }
 function jumpProblem(dir){ if(!problemEls.length) return; problemIdx=(problemIdx+dir+problemEls.length)%problemEls.length; const el=problemEls[problemIdx]; el.scrollIntoView({behavior:"smooth",block:"center"}); el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash"); const c=document.getElementById("probCounter"); if(c) c.textContent=`問題 ${problemIdx+1}/${problemEls.length}`; }
 
 function reportText(){
@@ -917,21 +921,25 @@ async function ungzipB64(s){
   if(mode==="p"){ return decodeURIComponent(escape(bin)); }
   throw new Error("unknown mode");
 }
+async function shortenUrl(longUrl){
+  const run=async fn=>{ try{ const c=new AbortController(); const t=setTimeout(()=>c.abort(),6000); const u=await fn(c.signal); clearTimeout(t); return u; }catch(e){ return null; } };
+  // cleanuri.com（支援 CORS、免金鑰）
+  let u=await run(async sig=>{ const r=await fetch("https://cleanuri.com/api/v1/shorten",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:"url="+encodeURIComponent(longUrl),signal:sig}); if(r.ok){ const j=await r.json(); if(j&&/^https?:\/\//i.test(j.result_url||"")) return j.result_url; } return null; });
+  if(u) return u;
+  // spoo.me（支援 CORS、免金鑰）
+  u=await run(async sig=>{ const r=await fetch("https://spoo.me/",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded","Accept":"application/json"},body:"url="+encodeURIComponent(longUrl),signal:sig}); if(r.ok){ const j=await r.json(); if(j&&/^https?:\/\//i.test(j.short_url||"")) return j.short_url; } return null; });
+  return u;
+}
 async function copyReportLink(){
   let code; try{ code=await gzipB64(JSON.stringify({sv:1,build:BUILD,time:new Date().toLocaleString("zh-TW"),target:TARGET,results:RESULTS})); }
   catch(e){ alert("產生報告連結失敗："+e.message); return; }
-  const longUrl=location.origin+location.pathname+"#r="+code;
-  let shortUrl=null;
-  try{
-    const ctrl=new AbortController(); const t=setTimeout(()=>ctrl.abort(),6000);
-    const r=await fetch("https://is.gd/create.php?format=simple&url="+encodeURIComponent(longUrl),{signal:ctrl.signal});
-    clearTimeout(t);
-    if(r.ok){ const txt=(await r.text()).trim(); if(/^https?:\/\//i.test(txt)) shortUrl=txt; }
-  }catch(e){}
+  const longUrl=location.origin+location.pathname+"?r="+code;   // 放查詢字串，縮網址才不會把 # 片段丟掉
+  const shortUrl=await shortenUrl(longUrl);
   const copy=(val,msg)=>(navigator.clipboard?navigator.clipboard.writeText(val):Promise.reject()).then(()=>alert(msg),()=>alert(msg+"\n（自動複製失敗，請重試）"));
   if(shortUrl) copy(shortUrl, "報告短連結已複製（已凍結結果、測試時間與目標環境）：\n"+shortUrl);
   else copy(longUrl, "報告連結已複製（已凍結結果、測試時間與目標環境）。\n\n網址較長，分享前建議先自行使用縮網址服務。");
 }
+function getReportCode(){ const q=location.search.match(/[?&]r=([^&]+)/); if(q) return decodeURIComponent(q[1]); const h=location.hash.match(/[#&]r=([^&]+)/); if(h) return h[1]; return null; }
 function showFrozen(snap){
   FROZEN=snap;
   TARGET=Object.assign({browser:"chrome",os:"windows",device:"desktop"}, snap.target||{});
@@ -942,6 +950,8 @@ function showFrozen(snap){
   document.body.classList.add("has-banner");
   const b=document.getElementById("reportBanner");
   if(b){ b.style.display=""; b.innerHTML=`這是「凍結的報告快照」—— 測試於 <b>${escapeHtml(snap.time||"?")}</b>，目標 <b>${escapeHtml(targetLabel())}</b>，顯示的是當時結果、非即時偵測。　<a href="${escapeHtml(location.origin+location.pathname)}">改為即時偵測你的瀏覽器</a>`; }
+  const setBH=()=>{ const bb=document.getElementById("reportBanner"); if(bb) document.documentElement.style.setProperty("--banner-h",(bb.offsetHeight||48)+"px"); };
+  setBH(); try{ window.addEventListener("resize", setBH); }catch(e){}
 }
 function fallbackCopy(txt){ const ta=document.createElement("textarea"); ta.value=txt; document.body.appendChild(ta); ta.select(); try{document.execCommand("copy");alert("報告已複製");}catch(e){alert("複製失敗，請手動選取");} document.body.removeChild(ta); }
 
@@ -1018,13 +1028,16 @@ async function run(){
 }
 async function rerun(){ const y=window.scrollY; await run(); window.scrollTo(0,y); }
 async function init(){
-  const rm=location.hash.match(/[#&]r=([^&]+)/);
-  if(rm){ try{ const snap=JSON.parse(await ungzipB64(rm[1])); if(snap&&Array.isArray(snap.results)){ showFrozen(snap); return; } }catch(e){} }  // 報告連結 → 凍結模式，不重新偵測
+  const code=getReportCode();
+  if(code){ try{ const snap=JSON.parse(await ungzipB64(code)); if(snap&&Array.isArray(snap.results)){ showFrozen(snap); return; } }catch(e){} }  // 報告連結 → 凍結模式，不重新偵測
+  const secHash=(location.hash.match(/^#(sec-[a-z]+)$/i)||[])[1];   // 直接開 #sec-xxx：等渲染後再跳
   applyHashTarget();
-  initSelectors(); syncHash(); showVersion();
+  initSelectors(); if(!secHash) syncHash(); showVersion();          // 有分類錨點時不用 #t= 蓋掉它
   if(document.fonts&&document.fonts.ready){ try{ await document.fonts.ready; }catch(e){} }
   await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
-  await run(); restoreScroll();
+  await run();
+  if(secHash){ const el=document.getElementById(secHash); if(el) el.scrollIntoView({block:"start"}); else restoreScroll(); }
+  else restoreScroll();
 }
 if(document.readyState==="complete") init(); else window.addEventListener("load",init);
 </script>
