@@ -4,6 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>瀏覽器偽裝偵測測試站</title>
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="favicon.png">
 <style>
   :root{
     --bg:#f6f7f9; --card:#ffffff; --ink:#1a1d21; --muted:#6b7280;
@@ -28,6 +30,8 @@
   .brand{font-weight:700;letter-spacing:-.01em;}
   .brand-ver{font-family:var(--mono);font-size:.68rem;font-weight:600;color:var(--muted);
     background:var(--info-bg);border:1px solid var(--line);padding:3px 8px;border-radius:7px;display:inline-block;margin-top:6px;}
+  .ver a.verlink{color:inherit;text-decoration:none;}
+  .ver a.verlink:hover{text-decoration:underline;color:var(--accent-ink);}
   .inline-head{margin:0 0 6px;}
   .inline-head .brand{font-size:1.4rem;}
   p.sub{margin:0;color:var(--muted);font-size:.9rem;}
@@ -72,6 +76,18 @@
   #probCounter{font-size:.8rem;color:var(--muted);min-width:54px;text-align:center;padding:0 2px;}
   .copybtn{font-size:.82rem;padding:6px 10px;}
   .ts-line{text-align:right;margin:0 0 16px;}
+  .tools-line{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 10px;}
+  .minibtn{font-size:.78rem;padding:5px 10px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:7px;cursor:pointer;}
+  .minibtn:hover{border-color:var(--accent);color:var(--accent-ink);}
+  .diff-info{font-size:.78rem;color:var(--accent-ink);}
+  .tb-link{margin-left:auto;}
+  .report-banner{position:sticky;top:0;z-index:100;background:#fde68a;color:#78350f;padding:11px 16px;text-align:center;font-size:.9rem;font-weight:600;border-bottom:2px solid #f59e0b;}
+  .report-banner a{color:#78350f;text-decoration:underline;font-weight:700;}
+  @media (prefers-color-scheme: dark){ .report-banner{background:#3a2e08;color:#fcd34d;border-color:#b45309;} .report-banner a{color:#fcd34d;} }
+  body.has-banner #leftcol{top:66px;}
+  body.has-banner .stickybar{position:static;}
+  .row.changed{border-left:3px solid var(--accent);}
+  .chg{display:inline-block;font-size:.66rem;font-weight:700;color:#fff;background:var(--accent);padding:1px 6px;border-radius:999px;vertical-align:middle;}
 
   section.card{background:var(--card);border:1px solid var(--line);border-radius:12px;margin-bottom:14px;overflow:hidden;scroll-margin-top:72px;}
   .row{scroll-margin-top:72px;}
@@ -126,6 +142,7 @@
 </style>
 </head>
 <body>
+<div id="reportBanner" class="report-banner" style="display:none"></div>
 <div id="leftcol">
   <div class="brand">瀏覽器偽裝偵測</div>
   <div class="brand-ver ver">版本載入中…</div>
@@ -143,11 +160,12 @@
     <select id="selBrowser"></select>
     <select id="selOS"></select>
     <select id="selDevice"></select>
+    <button class="minibtn tb-link" onclick="copyShareLink()">🔗 複製此目標環境連結</button>
     <span class="thint" id="targetHint"></span>
   </div>
 
   <div class="stickybar" id="stickybar">
-    <div class="sb-group"><button class="primary" onclick="rerun()">重新偵測</button></div>
+    <div class="sb-group"><button class="primary" id="rerunBtn" onclick="rerun()">重新偵測</button></div>
     <div class="sb-group"><span class="mini-target" id="miniTarget"></span></div>
     <div class="sb-group"><div class="mini-score" id="miniScore"></div></div>
     <div class="sb-group">
@@ -157,7 +175,14 @@
         <button onclick="jumpProblem(1)" title="下一個問題">▶</button>
       </div>
     </div>
-    <div class="sb-group"><button class="copybtn" onclick="copyReport()">複製結果</button></div>
+    <div class="sb-group"><button class="copybtn" onclick="copyReportLink()">🔗 複製報告連結</button></div>
+  </div>
+  <div class="tools-line">
+    <button class="minibtn" onclick="setBaseline()">📌 設為基準</button>
+    <button class="minibtn" id="clearBaseBtn" onclick="clearBaseline()" style="display:none">清除基準</button>
+    <button class="minibtn" onclick="downloadReport()">⬇ 下載報告</button>
+    <button class="minibtn" onclick="copyReport()">📄 複製文字報告</button>
+    <span id="diffInfo" class="diff-info"></span>
   </div>
   <div class="ts-line"><span class="ts" id="ts"></span></div>
 
@@ -255,10 +280,11 @@ function push(cat,label,val,status,note,detail){
 const CATS = [
   {key:"os",    icon:"🖥️", name:"作業系統與瀏覽器"},
   {key:"real",  icon:"🕵️", name:"真實環境研判（識破弱 UA 切換器）"},
+  {key:"engine",icon:"🧩", name:"引擎特徵（難偽裝）", cols:2},
   {key:"cons",  icon:"🔗", name:"一致性交叉比對"},
   {key:"net",   icon:"🌐", name:"IP 位址與地理位置", cols:2},
   {key:"webrtc",icon:"📡", name:"WebRTC 連線洩漏", cols:2},
-  {key:"brave", icon:"🦁", name:"Brave 識別"},
+  {key:"brave", icon:"🦁", name:"Brave Browser 識別"},
   {key:"gpu",   icon:"🎮", name:"GPU / WebGL"},
   {key:"screen",icon:"📐", name:"螢幕、裝置與地區", cols:2},
   {key:"font",  icon:"🔤", name:"字體偵測"},
@@ -267,6 +293,8 @@ const CATS = [
   {key:"tamper",icon:"🔍", name:"篡改痕跡偵測", cols:2},
   {key:"fp",    icon:"🧬", name:"指紋摘要", cols:2},
 ];
+// verdict 加權：破綻越難偽裝、權重越高（≥4 視為「關鍵層級」）
+const CAT_WEIGHT={real:5,gpu:5,brave:5,engine:4,tamper:4,webrtc:4,cons:3,os:3,net:2,font:2,bot:2,screen:1,voice:1,fp:0};
 
 const low = s => (s||"").toString().toLowerCase();
 function nativeGetter(proto, prop){
@@ -325,6 +353,14 @@ function timeInTZ(tz){
     if(/^GMT$/.test(off)) off="GMT+0000";
     return `${g("year")}-${g("month")}-${g("day")} ${g("hour")}:${g("minute")}:${g("second")} ${off}`;
   }catch(e){ return null; }
+}
+let _clockTimer=null, _ipTz=null;   // IP 所在地時間即時跳秒
+function startIpClock(){
+  clearInterval(_clockTimer); _clockTimer=null;
+  if(!_ipTz) return;
+  const el=document.getElementById("ipclock"); if(!el) return;
+  const tick=()=>{ const t=timeInTZ(_ipTz); if(t) el.textContent=t; };
+  tick(); _clockTimer=setInterval(tick,1000);
 }
 function detectFontFamily(fontDetect){
   const probe=new Set(ALL_FONTS);
@@ -456,6 +492,14 @@ function getWebGL(){
 }
 let _audioCtx=null;  // 重用單一 AudioContext，避免連續重跑建立多個觸及瀏覽器上限
 function audioRate(){ try{ const AC=window.AudioContext||window.webkitAudioContext; if(!AC) return null; if(!_audioCtx) _audioCtx=new AC(); return _audioCtx.sampleRate; }catch(e){ return null; } }
+function mseSupported(t){ try{ return !!(window.MediaSource && MediaSource.isTypeSupported && MediaSource.isTypeSupported(t)); }catch(e){ return false; } }
+function detectEngine(){   // 用 CSS/物件特徵判斷渲染引擎（blink=Chromium、gecko=Firefox、webkit=Safari）
+  try{ if(("MozAppearance" in document.documentElement.style) || (window.CSS&&CSS.supports&&CSS.supports("-moz-appearance","none"))) return "gecko"; }catch(e){}
+  if("chrome" in window) return "blink";
+  try{ if(window.safari || (window.CSS&&CSS.supports&&(CSS.supports("-apple-pay-button-style","inline")||CSS.supports("-webkit-touch-callout","none")))) return "webkit"; }catch(e){}
+  if(!navigator.userAgentData) return "webkit";
+  return "?";
+}
 function scrollbarWidth(){
   try{
     const d=document.createElement("div");
@@ -502,7 +546,7 @@ async function buildFontDetector(){
 
 /* ============ 主偵測（依 TARGET 調整判定）============ */
 async function gather(){
-  RESULTS=[];
+  RESULTS=[]; _ipTz=null;
   const nav=navigator, ua=nav.userAgent||"";
   const tp=TP();   // 目標 profile
   const tOS=tgtOSNorm(), tBR=tgtBrNorm();
@@ -589,6 +633,20 @@ async function gather(){
      (osVsTarget?`特徵顯示實際是 ${realOS.name}，與目標 ${tp.os.label} 不符`
        :(rOS==="未知"?"無法由特徵判定":"與目標一致"))+`　依據：${realOS.how}`);
 
+  // ===== 引擎特徵（難偽裝；只改 navigator/UA 的偽裝蓋不到）=====
+  const engMap={chromium:"blink",gecko:"gecko",webkit:"webkit"};
+  const expEng=engMap[tp.br.engine], realEng=detectEngine();
+  push("engine","渲染引擎（CSS 特徵）", realEng, (realEng==="?")?"warn":(realEng===expEng?"ok":"bad"),
+     (realEng==="?")?"無法判定引擎":(realEng===expEng?`符合目標 ${tp.br.label}（${expEng}）`:`目標 ${tp.br.label} 應為 ${expEng}，實際為 ${realEng}——偽裝未覆蓋引擎層`));
+  const hasBattery=("getBattery" in nav), batExp=(tp.br.engine==="chromium");
+  push("engine","Battery API", hasBattery?"有 getBattery":"無", hasBattery===batExp?"ok":"bad",
+     batExp?"Chromium 應具備":"Firefox/Safari 無此 API，出現即洩漏 Chromium 底層");
+  const vp9=mseSupported('video/webm; codecs="vp9"'), vp9Exp=(tp.br.engine!=="webkit");
+  push("engine","WebM/VP9 支援（MSE）", vp9?"支援":"不支援", vp9===vp9Exp?"ok":"bad",
+     vp9Exp?"Chromium/Firefox 應支援":"Safari 不支援 WebM/VP9，支援則洩漏非 Safari");
+  const hevc=mseSupported('video/mp4; codecs="hvc1.1.6.L93.B0"');
+  push("engine","HEVC/H.265 支援（MSE）", hevc?"支援":"不支援", "info", "Apple 裝置通常支援；Windows 需額外元件，僅供參考");
+
   // ===== 內部一致性 =====
   const uaOSguess=(/iPhone|iPad/i.test(ua)?"ios":/Android/i.test(ua)?"android":/CrOS/i.test(ua)?"cros":/Windows/i.test(ua)?"win":/Mac OS X|Macintosh/i.test(ua)?"mac":/Linux/i.test(ua)?"linux":"?");
   const platOSguess=(/iPhone|iPad/i.test(nav.platform)?"ios":/Win/i.test(nav.platform)?"win":/Mac/i.test(nav.platform)?"mac":/Linux/i.test(nav.platform)?"linux":"?");
@@ -612,7 +670,7 @@ async function gather(){
     push("net","對外 IP 位址", ipData.ip, "info", "外界看到的你的 IP");
     push("net","國家／地區", (ipData.country||"?")+(ipData.cc?" ("+ipData.cc+")":""), "info");
     if(ipData.city) push("net","城市", ipData.city, "info");
-    if(ipData.tz){ const lt=timeInTZ(ipData.tz); push("net","IP 所在地時區與時間", lt?[ipData.tz,lt]:ipData.tz, "info"); }
+    if(ipData.tz){ _ipTz=ipData.tz; const lt=timeInTZ(ipData.tz); push("net","IP 所在地時區與時間", lt?[ipData.tz,lt]:ipData.tz, "info"); }
     if(ipData.org)  push("net","網路供應商／組織", ipData.org, "info", "顯示 VPN/機房名稱代表走代理");
     push("net","資料來源", ipData.source, "info");
     if(ipData.tz){ const same=(tz===ipData.tz); push("cons","瀏覽器時區 ↔ IP 時區", `${tz} / ${ipData.tz}`, same?"ok":"warn", same?"一致":"瀏覽器時區與 IP 所在地不同（VPN/代理破綻）"); }
@@ -693,7 +751,7 @@ async function gather(){
     else if(tScore>0){ st="warn"; note=`${FAML[f.best]} 家族訊號較強（${f.max} 分），但目標 ${FAML[exp]} 也有命中（${tScore} 分）——可能跨平台安裝字型，非確定破綻`; }
     else { st="bad"; note=`偵測到 ${FAML[f.best]} 家族字體（${f.max} 分），目標 ${FAML[exp]} 家族 0 命中——暴露真實系統`; }
     const detail="各家族加權分："+["mac","win","android","linux"].map(k=>`${FAML[k]}=${f.scores[k]}`).join("、")
-      +"\n命中特徵字：\n"+["mac","win","android","linux"].map(k=>`  ${k}: ${f.hit[k].join(", ")||"無"}`).join("\n")
+      +"\n\n"+["mac","win","android","linux"].map(k=>`【${FAML[k]}】命中：${f.hit[k].join(", ")||"無"}`).join("\n")
       +"\n\n全部偵測到的字體（"+f.present.length+"）：\n"+(f.present.join(", ")||"無");
     push("font","字體系統研判", `研判 ${FAML[f.best]}（目標 ${FAML[exp]}）`, st, note, detail);
   }catch(e){ push("font","字體偵測","錯誤:"+e.message,"warn"); }
@@ -758,15 +816,21 @@ function hash32(s){ let h=0x811c9dc5; for(let i=0;i<s.length;i++){ h^=s.charCode
 /* ============ 渲染 ============ */
 function render(){
   const order={ok:0,warn:0,bad:0,info:0}; RESULTS.forEach(r=>order[r.status]++);
+  let hardBad=0, risk=0;
+  RESULTS.forEach(r=>{ const w=CAT_WEIGHT[r.cat]!==undefined?CAT_WEIGHT[r.cat]:1; if(r.status==="bad"){ risk+=w; if(w>=4) hardBad++; } else if(r.status==="warn"){ risk+=w*0.25; } });
+  risk=Math.round(risk*10)/10;
   const vEl=document.getElementById("verdict"); let big,cls;
-  if(order.bad>0){ cls="state-bad"; big=`❌ 目標「${targetLabel()}」：${order.bad} 處破綻`; }
-  else if(order.warn>0){ cls="state-warn"; big=`⚠️ 目標「${targetLabel()}」：無致命破綻，${order.warn} 項警告`; }
-  else { cls="state-ok"; big=`✅ 目標「${targetLabel()}」：偽裝完整，未發現破綻`; }
+  if(order.bad>0){ cls="state-bad"; big=`❌ ${order.bad} 處破綻`+(hardBad>0?`（含 ${hardBad} 項關鍵層級）— 高機率被識破`:`（皆次要層級）`)+`　風險分 ${risk}`; }
+  else if(order.warn>0){ cls="state-warn"; big=`⚠️ 無致命破綻，${order.warn} 項警告　風險分 ${risk}`; }
+  else { cls="state-ok"; big=`✅ 偽裝完整，未發現破綻`; }
   vEl.className="verdict "+cls;
-  vEl.innerHTML=`<div class="big">${big}</div><div class="score"><span class="chip ok">✅ ${order.ok}</span><span class="chip warn">⚠️ ${order.warn}</span><span class="chip bad">❌ ${order.bad}</span></div>`;
+  vEl.innerHTML=`<div class="big">${big}</div>`;
 
+  const base=baseline&&baseline.map; let changedN=0;
   const sym={ok:"✓",warn:"!",bad:"✕",info:"i"}; const host=document.getElementById("results"); host.innerHTML="";
-  for(const cat of CATS){
+  const seen=new Set(); const orderedCats=CATS.slice(); CATS.forEach(c=>seen.add(c.key));
+  RESULTS.forEach(r=>{ if(!seen.has(r.cat)){ seen.add(r.cat); orderedCats.push({key:r.cat,icon:"",name:r.cat}); } });  // 舊版報告連結若含現版沒有的分類，仍能呈現
+  for(const cat of orderedCats){
     const items=RESULTS.filter(r=>r.cat===cat.key); if(!items.length) continue;
     const bad=items.filter(i=>i.status==="bad").length, warn=items.filter(i=>i.status==="warn").length;
     const sec=document.createElement("section"); sec.className="card"+(cat.cols===2?" cols2":""); sec.id="sec-"+cat.key;
@@ -774,16 +838,24 @@ function render(){
     sec.innerHTML=`<h2>${cat.icon} ${cat.name}<span class="cnt">${cnt}</span></h2>`;
     const rowsWrap=document.createElement("div"); rowsWrap.className="rows";
     for(const it of items){
-      const row=document.createElement("div"); row.className="row";
-      const valsHtml=`<div class="vals">`+(Array.isArray(it.val)?it.val:[it.val]).map(v=>`<span class="val">${escapeHtml(v)}</span>`).join("")+`</div>`;
-      row.innerHTML=`<div class="badge ${it.status}">${sym[it.status]}</div><div class="body"><div class="label">${escapeHtml(it.label)}</div>${valsHtml}${it.note?`<div class="note">${escapeHtml(it.note)}</div>`:""}${it.detail?`<details><summary>詳細</summary><pre>${escapeHtml(it.detail)}</pre></details>`:""}</div>`;
+      const key=it.cat+"|"+it.label;
+      const changed=base && base[key] && (base[key].s!==it.status || base[key].v!==JSON.stringify(it.val));
+      if(changed) changedN++;
+      const row=document.createElement("div"); row.className="row"+(changed?" changed":"");
+      const isClock=(it.cat==="net" && it.label==="IP 所在地時區與時間");
+      const valsHtml=`<div class="vals">`+(Array.isArray(it.val)?it.val:[it.val]).map((v,idx)=>`<span class="val"${isClock&&idx===1?' id="ipclock"':''}>${escapeHtml(v)}</span>`).join("")+`</div>`;
+      row.innerHTML=`<div class="badge ${it.status}">${sym[it.status]}</div><div class="body"><div class="label">${changed?'<span class="chg">變動</span> ':''}${escapeHtml(it.label)}</div>${valsHtml}${it.note?`<div class="note">${escapeHtml(it.note)}</div>`:""}${it.detail?`<details><summary>詳細</summary><pre>${escapeHtml(it.detail)}</pre></details>`:""}</div>`;
       rowsWrap.appendChild(row);
     }
     sec.appendChild(rowsWrap); host.appendChild(sec);
   }
   updateMiniScore(order); buildTOC(); collectProblems();
+  const di=document.getElementById("diffInfo"), cb=document.getElementById("clearBaseBtn");
+  if(baseline){ if(di) di.textContent=`對照基準（${baseline.time}）：${changedN} 項與基準不同`; if(cb) cb.style.display=""; }
+  else { if(di) di.textContent=""; if(cb) cb.style.display="none"; }
   document.getElementById("miniTarget").textContent="🎯 "+targetLabel();
-  document.getElementById("ts").textContent="測試時間："+new Date().toLocaleString("zh-TW");
+  if(FROZEN){ document.getElementById("ts").textContent="凍結測試時間："+(FROZEN.time||""); clearInterval(_clockTimer); _clockTimer=null; }
+  else { document.getElementById("ts").textContent="測試時間："+new Date().toLocaleString("zh-TW"); startIpClock(); }
 }
 function escapeHtml(s){return String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
 function updateMiniScore(order){ const el=document.getElementById("miniScore"); if(el) el.innerHTML=`<span class="chip ok">✅ ${order.ok}</span><span class="chip warn">⚠️ ${order.warn}</span><span class="chip bad">❌ ${order.bad}</span>`; }
@@ -803,12 +875,73 @@ let problemEls=[], problemIdx=-1;
 function collectProblems(){ problemEls=Array.from(document.querySelectorAll(".row")).filter(r=>r.querySelector(".badge.bad, .badge.warn")); problemIdx=-1; const c=document.getElementById("probCounter"); if(c) c.textContent=problemEls.length?`問題 0/${problemEls.length}`:"無問題 🎉"; }
 function jumpProblem(dir){ if(!problemEls.length) return; problemIdx=(problemIdx+dir+problemEls.length)%problemEls.length; const el=problemEls[problemIdx]; el.scrollIntoView({behavior:"smooth",block:"center"}); el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash"); const c=document.getElementById("probCounter"); if(c) c.textContent=`問題 ${problemIdx+1}/${problemEls.length}`; }
 
-function copyReport(){
+function reportText(){
   const order={ok:0,warn:0,bad:0,info:0}; RESULTS.forEach(r=>order[r.status]++);
   let txt="瀏覽器偽裝偵測報告\n目標："+targetLabel()+"\n"+new Date().toLocaleString("zh-TW")+"  (build "+BUILD+")\n";
   txt+="統計：符合 "+order.ok+" ／ 警告 "+order.warn+" ／ 破綻 "+order.bad+" ／ 資訊 "+order.info+"（共 "+RESULTS.length+" 項）\n";
   for(const cat of CATS){ const items=RESULTS.filter(r=>r.cat===cat.key); if(!items.length) continue; txt+=`\n■ ${cat.name}\n`; for(const it of items){ const m={ok:"[符合]",warn:"[警告]",bad:"[破綻]",info:"[資訊]"}[it.status]; const v=Array.isArray(it.val)?it.val.join(" / "):it.val; txt+=`  ${m} ${it.label}: ${v}${it.note?"  — "+it.note:""}\n`; } }
-  (navigator.clipboard?navigator.clipboard.writeText(txt):Promise.reject()).then(()=>alert("報告已複製到剪貼簿"),()=>fallbackCopy(txt));
+  return txt;
+}
+function copyReport(){ const txt=reportText(); (navigator.clipboard?navigator.clipboard.writeText(txt):Promise.reject()).then(()=>alert("報告已複製到剪貼簿"),()=>fallbackCopy(txt)); }
+function downloadReport(){ try{ const blob=new Blob([reportText()],{type:"text/plain;charset=utf-8"}); const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="stealth-report-"+Date.now()+".txt"; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),1000); }catch(e){ alert("下載失敗："+e.message); } }
+
+/* ============ 前後對照（基準）============ */
+function loadBaseline(){ try{ return JSON.parse(localStorage.getItem("bst_baseline")||"null"); }catch(e){ return null; } }
+let baseline=loadBaseline();
+function setBaseline(){ const map={}; RESULTS.forEach(r=>{ map[r.cat+"|"+r.label]={s:r.status,v:JSON.stringify(r.val)}; }); baseline={time:new Date().toLocaleString("zh-TW"),map}; try{ localStorage.setItem("bst_baseline",JSON.stringify(baseline)); }catch(e){} render(); }
+function clearBaseline(){ baseline=null; try{ localStorage.removeItem("bst_baseline"); }catch(e){} render(); }
+
+/* ============ 分享連結 ============ */
+function targetHash(){ return "t="+TARGET.browser+"."+TARGET.os+"."+TARGET.device; }
+function syncHash(){ try{ history.replaceState(null,"","#"+targetHash()); }catch(e){} }
+function applyHashTarget(){ try{ const m=location.hash.match(/t=([a-z]+)\.([a-z]+)\.([a-z]+)/i); if(m){ if(BROWSERS[m[1]]) TARGET.browser=m[1]; if(OSES[m[2]]) TARGET.os=m[2]; if(DEVICES[m[3]]) TARGET.device=m[3]; } }catch(e){} }
+function copyShareLink(){ const url=location.origin+location.pathname+"#"+targetHash(); (navigator.clipboard?navigator.clipboard.writeText(url):Promise.reject()).then(()=>alert("目標環境的設定已置入連結：\n"+url),()=>fallbackCopy(url)); }
+
+/* ============ 凍結報告連結（純前端，把結果塞進網址）============ */
+let FROZEN=null;
+async function gzipB64(str){
+  const bytes=new TextEncoder().encode(str);
+  if(window.CompressionStream){
+    try{
+      const buf=await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer();
+      let bin=""; const u=new Uint8Array(buf); for(let i=0;i<u.length;i++) bin+=String.fromCharCode(u[i]);
+      return "g"+btoa(bin).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+    }catch(e){}
+  }
+  return "p"+btoa(unescape(encodeURIComponent(str))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+}
+async function ungzipB64(s){
+  const mode=s[0], b64=s.slice(1).replace(/-/g,"+").replace(/_/g,"/");
+  const bin=atob(b64); const u=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) u[i]=bin.charCodeAt(i);
+  if(mode==="g"){ const buf=await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer(); return new TextDecoder().decode(buf); }
+  if(mode==="p"){ return decodeURIComponent(escape(bin)); }
+  throw new Error("unknown mode");
+}
+async function copyReportLink(){
+  let code; try{ code=await gzipB64(JSON.stringify({sv:1,build:BUILD,time:new Date().toLocaleString("zh-TW"),target:TARGET,results:RESULTS})); }
+  catch(e){ alert("產生報告連結失敗："+e.message); return; }
+  const longUrl=location.origin+location.pathname+"#r="+code;
+  let shortUrl=null;
+  try{
+    const ctrl=new AbortController(); const t=setTimeout(()=>ctrl.abort(),6000);
+    const r=await fetch("https://is.gd/create.php?format=simple&url="+encodeURIComponent(longUrl),{signal:ctrl.signal});
+    clearTimeout(t);
+    if(r.ok){ const txt=(await r.text()).trim(); if(/^https?:\/\//i.test(txt)) shortUrl=txt; }
+  }catch(e){}
+  const copy=(val,msg)=>(navigator.clipboard?navigator.clipboard.writeText(val):Promise.reject()).then(()=>alert(msg),()=>alert(msg+"\n（自動複製失敗，請重試）"));
+  if(shortUrl) copy(shortUrl, "報告短連結已複製（已凍結結果、測試時間與目標環境）：\n"+shortUrl);
+  else copy(longUrl, "報告連結已複製（已凍結結果、測試時間與目標環境）。\n\n網址較長，分享前建議先自行使用縮網址服務。");
+}
+function showFrozen(snap){
+  FROZEN=snap;
+  TARGET=Object.assign({browser:"chrome",os:"windows",device:"desktop"}, snap.target||{});
+  RESULTS=Array.isArray(snap.results)?snap.results:[];
+  try{ initSelectors(); }catch(e){}
+  ["selBrowser","selOS","selDevice","rerunBtn"].forEach(id=>{ const el=document.getElementById(id); if(el){ el.disabled=true; el.title="報告快照為唯讀，請用上方橫幅連結改為即時偵測"; } });
+  showVersion(); render();
+  document.body.classList.add("has-banner");
+  const b=document.getElementById("reportBanner");
+  if(b){ b.style.display=""; b.innerHTML=`這是「凍結的報告快照」—— 測試於 <b>${escapeHtml(snap.time||"?")}</b>，目標 <b>${escapeHtml(targetLabel())}</b>，顯示的是當時結果、非即時偵測。　<a href="${escapeHtml(location.origin+location.pathname)}">改為即時偵測你的瀏覽器</a>`; }
 }
 function fallbackCopy(txt){ const ta=document.createElement("textarea"); ta.value=txt; document.body.appendChild(ta); ta.select(); try{document.execCommand("copy");alert("報告已複製");}catch(e){alert("複製失敗，請手動選取");} document.body.removeChild(ta); }
 
@@ -847,7 +980,7 @@ function initSelectors(){
 }
 function commitTarget(){
   TARGET={browser:document.getElementById("selBrowser").value, os:document.getElementById("selOS").value, device:document.getElementById("selDevice").value};
-  saveTarget(); updateTargetHint(); rerun();
+  saveTarget(); syncHash(); updateTargetHint(); rerun();
 }
 
 /* ============ 捲動位置保留 ============ */
@@ -859,9 +992,13 @@ function restoreScroll(){ try{ const y=parseInt(sessionStorage.getItem("bst_scro
 
 /* ============ 版本號 ============ */
 async function showVersion(){
-  const set=(t,title)=>document.querySelectorAll(".ver").forEach(el=>{ el.textContent=t; if(title) el.title=title; });
-  set("build "+BUILD);
-  try{ const r=await fetch("https://api.github.com/repos/"+REPO+"/commits?per_page=1",{headers:{Accept:"application/vnd.github+json"}}); if(r.ok){ const d=await r.json(); if(d[0]) set("commit "+d[0].sha.slice(0,7)+" · "+BUILD, "線上 main 最新 commit"); } }catch(e){}
+  const REPO_URL="https://github.com/"+REPO;
+  const esc=s=>String(s).replace(/"/g,"&quot;");
+  const link=(href,text,title)=>document.querySelectorAll(".ver").forEach(el=>{ el.innerHTML=`<a class="verlink" href="${esc(href)}" target="_blank" rel="noopener">${text}</a>`; if(title) el.title=title; });
+  const show=sha=>link(REPO_URL+"/commit/"+sha, "commit "+sha.slice(0,7)+" · "+BUILD, "在 GitHub 開啟此 commit");
+  link(REPO_URL, "build "+BUILD, "在 GitHub 開啟此專案");
+  try{ const c=JSON.parse(sessionStorage.getItem("bst_ver")||"null"); if(c&&c.sha&&Date.now()-c.t<600000){ show(c.sha); return; } }catch(e){}  // 10 分鐘快取，避免頻繁打 GitHub API
+  try{ const r=await fetch("https://api.github.com/repos/"+REPO+"/commits?per_page=1",{headers:{Accept:"application/vnd.github+json"}}); if(r.ok){ const d=await r.json(); if(d[0]){ try{ sessionStorage.setItem("bst_ver",JSON.stringify({sha:d[0].sha,t:Date.now()})); }catch(e){} show(d[0].sha); } } }catch(e){}
 }
 
 /* ============ 執行 ============ */
@@ -869,6 +1006,7 @@ let running=false, pending=false;
 async function run(){
   if(running){ pending=true; return; }   // 防止連點導致多個 gather 併發、結果重複
   running=true;
+  FROZEN=null; { const b=document.getElementById("reportBanner"); if(b) b.style.display="none"; document.body.classList.remove("has-banner"); }  // 即時偵測 → 離開凍結模式
   try{
     do{
       pending=false;
@@ -880,7 +1018,10 @@ async function run(){
 }
 async function rerun(){ const y=window.scrollY; await run(); window.scrollTo(0,y); }
 async function init(){
-  initSelectors(); showVersion();
+  const rm=location.hash.match(/[#&]r=([^&]+)/);
+  if(rm){ try{ const snap=JSON.parse(await ungzipB64(rm[1])); if(snap&&Array.isArray(snap.results)){ showFrozen(snap); return; } }catch(e){} }  // 報告連結 → 凍結模式，不重新偵測
+  applyHashTarget();
+  initSelectors(); syncHash(); showVersion();
   if(document.fonts&&document.fonts.ready){ try{ await document.fonts.ready; }catch(e){} }
   await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
   await run(); restoreScroll();
