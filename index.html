@@ -12,6 +12,7 @@
     --line:#e5e7eb; --accent:#2563eb; --accent-ink:#1d4ed8;
     --ok:#16a34a; --ok-bg:#dcfce7; --warn:#d97706; --warn-bg:#fef3c7;
     --bad:#dc2626; --bad-bg:#fee2e2; --info:#475569; --info-bg:#eef2f6;
+    --redact-bg:#efe6fb; --redact-line:#cdb6f0;
     --mono:'Roboto Mono','RobotoMono',ui-monospace,'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;
   }
   @media (prefers-color-scheme: dark){
@@ -20,6 +21,7 @@
       --line:#2a2f37; --accent:#60a5fa; --accent-ink:#93c5fd;
       --ok:#4ade80; --ok-bg:#0d2a18; --warn:#fbbf24; --warn-bg:#2a2008;
       --bad:#f87171; --bad-bg:#2a0e0e; --info:#cbd5e1; --info-bg:#1b2027;
+      --redact-bg:#2b2342; --redact-line:#4a3d6b;
     }
   }
   *{box-sizing:border-box}
@@ -86,10 +88,27 @@
   @media (prefers-color-scheme: dark){ .report-banner{background:#3a2e08;color:#fcd34d;border-color:#b45309;} .report-banner a{color:#fcd34d;} }
   body.has-banner #leftcol{top:66px;}
   body.has-banner .stickybar{top:var(--banner-h,48px);}
+  /* 凍結模式多了黃色橫幅：目錄跳轉的錨點位移要加上橫幅高度，避免標題被切到（即時模式維持 72px 不變）*/
+  body.has-banner section.card, body.has-banner .row{scroll-margin-top:calc(var(--banner-h,48px) + 72px);}
   /* 凍結快照：停用的控制項呈現明確的唯讀樣式，而非看起來壞掉 */
   .targetbar select:disabled{opacity:1;background:var(--info-bg);color:var(--muted);cursor:not-allowed;border-style:dashed;}
   button:disabled,button.primary:disabled{cursor:not-allowed;opacity:.5;filter:grayscale(1);}
   button.primary:disabled{background:var(--muted);border-color:var(--muted);color:#fff;}
+  /* 分享報告時被遮罩的值：淡紫底 */
+  .row .val.val-redacted{background:var(--redact-bg);}
+  .row details pre.redacted{background:var(--redact-bg);}
+  /* 分享前的隱私選擇彈窗 */
+  .rp-ov{position:fixed;inset:0;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;z-index:200;padding:16px;}
+  .rp-box{background:var(--card);color:var(--ink);max-width:450px;width:100%;border-radius:14px;padding:20px 22px;box-shadow:0 14px 44px rgba(0,0,0,.35);}
+  .rp-title{margin:0 0 6px;font-size:1.05rem;}
+  .rp-sub{margin:0 0 15px;font-size:.82rem;color:var(--muted);line-height:1.55;}
+  .rp-list{display:flex;flex-direction:column;gap:11px;margin-bottom:18px;}
+  .rp-item{display:flex;align-items:flex-start;gap:9px;font-size:.9rem;cursor:pointer;line-height:1.45;}
+  .rp-item input{margin-top:3px;flex:none;width:16px;height:16px;cursor:pointer;}
+  .rp-btns{display:flex;justify-content:flex-end;gap:10px;}
+  .rp-btns button{padding:7px 16px;border-radius:8px;border:1px solid var(--line);background:var(--info-bg);color:var(--ink);cursor:pointer;font-size:.88rem;}
+  .rp-btns button.primary{background:var(--accent);color:#fff;border-color:transparent;}
+  .rp-btns button:disabled{opacity:.6;cursor:not-allowed;}
   .row.changed{border-left:3px solid var(--accent);}
   .chg{display:inline-block;font-size:.66rem;font-weight:700;color:#fff;background:var(--accent);padding:1px 6px;border-radius:999px;vertical-align:middle;}
 
@@ -847,8 +866,8 @@ function render(){
       if(changed) changedN++;
       const row=document.createElement("div"); row.className="row"+(changed?" changed":"");
       const isClock=(it.cat==="net" && it.label==="IP 所在地時區與時間");
-      const valsHtml=`<div class="vals">`+(Array.isArray(it.val)?it.val:[it.val]).map((v,idx)=>`<span class="val"${isClock&&idx===1?' id="ipclock"':''}>${escapeHtml(v)}</span>`).join("")+`</div>`;
-      row.innerHTML=`<div class="badge ${it.status}">${sym[it.status]}</div><div class="body"><div class="label">${changed?'<span class="chg">變動</span> ':''}${escapeHtml(it.label)}</div>${valsHtml}${it.note?`<div class="note">${escapeHtml(it.note)}</div>`:""}${it.detail?`<details><summary>詳細</summary><pre>${escapeHtml(it.detail)}</pre></details>`:""}</div>`;
+      const valsHtml=`<div class="vals">`+(Array.isArray(it.val)?it.val:[it.val]).map((v,idx)=>`<span class="val${it._r?' val-redacted':''}"${isClock&&idx===1?' id="ipclock"':''}>${escapeHtml(v)}</span>`).join("")+`</div>`;
+      row.innerHTML=`<div class="badge ${it.status}">${sym[it.status]}</div><div class="body"><div class="label">${changed?'<span class="chg">變動</span> ':''}${escapeHtml(it.label)}</div>${valsHtml}${it.note?`<div class="note">${escapeHtml(it.note)}</div>`:""}${it.detail?`<details><summary>詳細</summary><pre${(it._r||it._rd)?' class="redacted"':''}>${escapeHtml(it.detail)}</pre></details>`:""}</div>`;
       rowsWrap.appendChild(row);
     }
     sec.appendChild(rowsWrap); host.appendChild(sec);
@@ -930,8 +949,44 @@ async function shortenUrl(longUrl){
   u=await run(async sig=>{ const r=await fetch("https://spoo.me/",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded","Accept":"application/json"},body:"url="+encodeURIComponent(longUrl),signal:sig}); if(r.ok){ const j=await r.json(); if(j&&/^https?:\/\//i.test(j.short_url||"")) return j.short_url; } return null; });
   return u;
 }
-async function copyReportLink(){
-  let code; try{ code=await gzipB64(JSON.stringify({sv:1,build:BUILD,time:new Date().toLocaleString("zh-TW"),target:TARGET,results:RESULTS})); }
+function maskIPs(s){   // IPv4 留前 1 組、IPv6 留前 2 組；可處理清單與「a / b」比對字串
+  return String(s)
+    .replace(/(\d{1,3})\.\d{1,3}\.\d{1,3}\.\d{1,3}/g,"$1.xxx.xxx.xxx")
+    .replace(/([0-9a-f]{1,4}):([0-9a-f]{1,4})(?::[0-9a-f]{0,4}){2,}/gi,"$1:$2:xxxx:xxxx:xxxx:xxxx:xxxx:xxxx");
+}
+function redactResults(o){   // 依選項對快照深拷貝遮罩；_r 旗標讓 render 套淡紫底
+  return RESULTS.map(it=>{
+    const r=Object.assign({},it); let hid=false;
+    const setVal=nv=>{ if(nv!==it.val){ r.val=nv; hid=true; } };
+    if(o.ip && it.cat==="net" && it.label==="對外 IP 位址") setVal(maskIPs(it.val));
+    if(o.ip && it.cat==="net" && it.label==="城市"){ r.val="{已隱藏}"; hid=true; }
+    if(o.ip && it.cat==="webrtc" && (it.label==="本機（host）IP"||it.label==="公開（srflx）IP"||it.label==="WebRTC IP ↔ HTTP IP")) setVal(maskIPs(it.val));
+    if(o.tz && it.cat==="net" && it.label==="IP 所在地時區與時間"){ r.val="{已隱藏}"; hid=true; }
+    if(o.org && it.cat==="net" && it.label==="網路供應商／組織"){ r.val="{已隱藏}"; hid=true; }
+    if(o.fp && it.cat==="fp" && /hash/i.test(it.label)){ r.val="{已隱藏}"; hid=true; }
+    if(o.font && it.cat==="font" && it.label==="字體系統研判" && it.detail){ r.detail=it.detail.split("\n\n")[0]; r._rd=true; }  // 只有 detail(字體清單)被遮，研判值本身不變紫
+    if(hid) r._r=true;
+    return r;
+  });
+}
+function copyReportLink(){ openReportPrivacy(); }   // 先讓使用者選擇要隱藏什麼
+function openReportPrivacy(){
+  if(document.getElementById("rpModal")) return;
+  const opts=[["ip","隱藏大部分 IP 位置以及城市（含 WebRTC 公開／區網 IP）",true],["tz","隱藏 IP 所在地時區與時間",false],["org","隱藏網路供應商／組織",false],["fp","隱藏指紋 hash",false],["font","隱藏字體列表（只保留各家族加權分）",false]];
+  const ov=document.createElement("div"); ov.id="rpModal"; ov.className="rp-ov";
+  ov.innerHTML=`<div class="rp-box" role="dialog" aria-modal="true"><h3 class="rp-title">分享前選擇要隱藏的資料</h3><p class="rp-sub">勾選的項目會在「產生連結前」先遮罩，原始值不會寫入網址；被遮罩的值在報告中以淡紫底標示。</p><div class="rp-list">${opts.map(o=>`<label class="rp-item"><input type="checkbox" data-k="${o[0]}"${o[2]?" checked":""}><span>${escapeHtml(o[1])}</span></label>`).join("")}</div><div class="rp-btns"><button class="rp-cancel">取消</button><button class="primary rp-ok">產生並複製連結</button></div></div>`;
+  document.body.appendChild(ov);
+  const close=()=>ov.remove();
+  ov.querySelector(".rp-cancel").onclick=close;
+  ov.addEventListener("click",e=>{ if(e.target===ov) close(); });
+  ov.querySelector(".rp-ok").onclick=async()=>{
+    const sel={}; ov.querySelectorAll("input[data-k]").forEach(c=>sel[c.dataset.k]=c.checked);
+    const btn=ov.querySelector(".rp-ok"); btn.disabled=true; btn.textContent="產生中…";
+    try{ await doCopyReportLink(sel); }finally{ close(); }
+  };
+}
+async function doCopyReportLink(o){
+  let code; try{ code=await gzipB64(JSON.stringify({sv:1,build:BUILD,time:new Date().toLocaleString("zh-TW"),target:TARGET,results:redactResults(o)})); }
   catch(e){ alert("產生報告連結失敗："+e.message); return; }
   const longUrl=location.origin+location.pathname+"?r="+code;   // 放查詢字串，縮網址才不會把 # 片段丟掉
   const shortUrl=await shortenUrl(longUrl);
