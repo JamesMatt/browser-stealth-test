@@ -589,8 +589,9 @@ async function gather(){
 
   // ===== 1. OS / 瀏覽器（對照目標）=====
   const uaBrOK=uaMatchesBrowser(ua,tBR), uaOSOK=tp.os.uaRe.test(ua);
-  const uaNoteHtml=(uaBrOK&&uaOSOK&&tBR==="brave")
-     ? `UA 含 <a href="https://github.com/brave/brave-browser/wiki/User-Agents" target="_blank" rel="noopener">Brave</a> 與 ${escapeHtml(tp.os.label)} 標記，符合目標`
+  const UA_DOCS={brave:"https://github.com/brave/brave-browser/wiki/User-Agents",edge:"https://learn.microsoft.com/microsoft-edge/web-platform/user-agent-guidance"};
+  const uaNoteHtml=(uaBrOK&&uaOSOK&&UA_DOCS[tBR])
+     ? `UA 含 <a href="${UA_DOCS[tBR]}" target="_blank" rel="noopener">${escapeHtml(tp.br.label)}</a> 與 ${escapeHtml(tp.os.label)} 標記，符合目標`
      : "";
   push("os","User-Agent", ua, (uaBrOK&&uaOSOK)?"ok":"bad",
      (uaBrOK&&uaOSOK)?`UA 含 ${tp.br.label} 與 ${tp.os.label} 標記，符合目標`
@@ -619,10 +620,9 @@ async function gather(){
     }
     const brands=(uaData.brands||[]).map(b=>b.brand+" "+b.version).join(", ");
     const brandOK = tp.br.chBrand ? new RegExp(tp.br.chBrand.replace(/[.*+?^${}()|[\]\\]/g,"\\$&"),"i").test(brands) : true;
-    const braveInBrands=/brave/i.test(brands);
     push("os","userAgentData.brands", brands,
-       (brandOK && braveInBrands===tp.br.brave)?"ok":"bad",
-       tp.br.chBrand?`應含 "${tp.br.chBrand}"${tp.br.brave?"":"，且不應含 Brave"}`:"");
+       brandOK?"ok":"bad",
+       tp.br.chBrand?`應含 "${tp.br.chBrand}"`:"");
     try{
       hev=await uaData.getHighEntropyValues(["platform","platformVersion","architecture","bitness","model","uaFullVersion","fullVersionList","wow64"]);
       push("os","UA-CH platformVersion", hev.platformVersion, "info", tOS==="win"?"Windows 11 通常 ≥ 13.0.0":"", JSON.stringify(hev,null,2));
@@ -691,8 +691,10 @@ async function gather(){
   if(uaChrome&&chChrome) push("cons","UA ↔ UA-CH 引擎版本", `${uaChrome} / ${chChrome}`, uaChrome===chChrome?"ok":"bad", uaChrome===chChrome?"一致":"UA 與 Client Hints 的 Chromium 版本不同＝篡改痕跡");
   if(webgl){
     const gf=gpuFamily(webgl.renderer); const braveGpu=/^\s*brave\s*$/i.test(String(webgl.renderer||""));
-    const gst=braveGpu?"ok":((gf==="?"||uaOSguess==="?")?"warn":gpuMatch(gf,uaOSguess));
-    push("cons","宣稱 OS ↔ GPU 來源", `${uaOSguess} / GPU=${braveGpu?"Brave 防護":(GFL[gf]||gf)}`, gst, braveGpu?"Brave 指紋防護已替換 GPU 來源，屬正常防護行為":"WebGL 硬體與 UA 宣稱的 OS 應相容（Mac 同時接受 Apple／Intel 顯卡）");
+    const gst=braveGpu?"info":((gf==="?"||uaOSguess==="?")?"warn":gpuMatch(gf,uaOSguess));
+    push("cons","宣稱 OS ↔ GPU 來源", `${uaOSguess} / GPU=${braveGpu?"已隱藏":(GFL[gf]||gf)}`, gst,
+       braveGpu?"WebGL 來源已被指紋防護替換，無法用 GPU 交叉驗證 OS"
+       :"WebGL 硬體與 UA 宣稱的 OS 應相容"+(tOS==="mac"?"（Mac 同時接受 Apple／Intel 顯卡）":""));
   }
 
   // ===== IP / 地理 =====
@@ -725,6 +727,9 @@ async function gather(){
      hasBraveObj===braveExpected?"ok":"bad",
      braveExpected?"目標為 Brave，應存在":"目標非 Brave，出現即暴露底層是 Brave");
   if(hasBraveObj){ try{ const b=await nav.brave.isBrave(); push("brave","brave.isBrave()", b, (b===braveExpected)?"ok":"bad"); }catch(e){} }
+  const braveInBrands=/brave/i.test(((nav.userAgentData&&nav.userAgentData.brands)||[]).map(b=>b.brand).join(", "));
+  push("brave","userAgentData.brands 含 Brave", braveInBrands?"是":"否", braveInBrands===braveExpected?"ok":"bad",
+     braveExpected?"目標為 Brave，brands 應含 Brave":"brands 不應含 Brave，出現即暴露底層是 Brave");
   try{
     const protoProps=Object.getOwnPropertyNames(Navigator.prototype);
     const braveProps=protoProps.filter(p=>/^brave$/i.test(p));
@@ -738,12 +743,14 @@ async function gather(){
   // ===== GPU / WebGL（對照目標 OS）=====
   if(webgl){
     const gf=gpuFamily(webgl.renderer); const braveGpu=/^\s*brave\s*$/i.test(String(webgl.renderer||""));
-    const gst=braveGpu?"ok":gpuMatch(gf,tOS);
+    const gst=braveGpu?(tBR==="brave"?"ok":"bad"):gpuMatch(gf,tOS);
     push("gpu","WebGL Renderer", webgl.renderer, gst,
-       braveGpu?"Brave 指紋防護已將 WebGL 來源替換為 Brave，屬正常防護行為，非破綻"
+       braveGpu?(tBR==="brave"
+           ?"WebGL 來源為 Brave 指紋防護值，與目標 Brave 相符（GPU 已隱藏，屬正常防護）"
+           :`WebGL 來源為非標準 GPU 字串（已被指紋防護替換），與目標 ${tp.br.label} 不符——暴露底層使用了指紋防護瀏覽器`)
        :gst==="ok"?`GPU 家族（${GFL[gf]}）與目標 ${tp.os.label} 相容`
        :gst==="warn"?(gf==="?"?"無法歸類 GPU 家族":`GPU 家族（${GFL[gf]}）與目標 ${tp.os.label} 不太相符（弱訊號）`)
-       :`GPU 家族為 ${GFL[gf]}，與目標 ${tp.os.label} 不符——硬體層破綻（Mac 同時接受 Apple 與 Intel 顯卡）`);
+       :`GPU 家族為 ${GFL[gf]}，與目標 ${tp.os.label} 不符——硬體層破綻${tOS==="mac"?"（Mac 同時接受 Apple 與 Intel 顯卡）":""}`);
     push("gpu","WebGL Vendor", webgl.vendor, "info");
     push("gpu","WebGL 版本", webgl.version, "info");
     if(tOS==="mac"){ const mc=macChip(webgl,gArch); push("gpu","Mac 晶片研判", mc.chip, "info", mc.how+"（跨瀏覽器有效，Safari 亦可）"); }
@@ -950,13 +957,19 @@ async function ungzipB64(s){
   throw new Error("unknown mode");
 }
 async function shortenUrl(longUrl){
-  const run=async fn=>{ try{ const c=new AbortController(); const t=setTimeout(()=>c.abort(),6000); const u=await fn(c.signal); clearTimeout(t); return u; }catch(e){ return null; } };
-  // cleanuri.com（支援 CORS、免金鑰）
-  let u=await run(async sig=>{ const r=await fetch("https://cleanuri.com/api/v1/shorten",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:"url="+encodeURIComponent(longUrl),signal:sig}); if(r.ok){ const j=await r.json(); if(j&&/^https?:\/\//i.test(j.result_url||"")) return j.result_url; } return null; });
-  if(u) return u;
-  // spoo.me（支援 CORS、免金鑰）
-  u=await run(async sig=>{ const r=await fetch("https://spoo.me/",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded","Accept":"application/json"},body:"url="+encodeURIComponent(longUrl),signal:sig}); if(r.ok){ const j=await r.json(); if(j&&/^https?:\/\//i.test(j.short_url||"")) return j.short_url; } return null; });
-  return u;
+  // 兩家並行競速、4 秒逾時：讓縮網址盡快回傳，使複製仍在使用者手勢有效期內完成，避免剪貼簿授權提示
+  const body="url="+encodeURIComponent(longUrl);
+  const call=(url,headers,pick)=>{ const c=new AbortController(); const t=setTimeout(()=>c.abort(),4000);
+    return fetch(url,{method:"POST",headers,body,signal:c.signal})
+      .then(r=>r.ok?r.json():Promise.reject())
+      .then(j=>{ const s=pick(j); if(s&&/^https?:\/\//i.test(s)) return s; return Promise.reject(); })
+      .finally(()=>clearTimeout(t)); };
+  try{
+    return await Promise.any([
+      call("https://spoo.me/",{"Content-Type":"application/x-www-form-urlencoded","Accept":"application/json"},j=>j&&j.short_url),
+      call("https://cleanuri.com/api/v1/shorten",{"Content-Type":"application/x-www-form-urlencoded"},j=>j&&j.result_url)
+    ]);
+  }catch(e){ return null; }
 }
 function maskIPs(s){   // IPv4 留前 1 組、IPv6 留前 2 組；可處理清單與「a / b」比對字串
   return String(s)
